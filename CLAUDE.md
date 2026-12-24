@@ -42,8 +42,8 @@ alembic revision --autogenerate -m "description"  # generate new migration
 
 Three services share a single SQLite database at `./data/scores.db`:
 
-- **`bot/`** — Discord bot (`discord.py`). `ScoreBot` in `main.py` listens to one channel (`DISCORD_CHANNEL_ID`), runs each message through `ParserRegistry`, and records scores. Exposes `/leaderboard` and `/games` slash commands.
-- **`web/`** — FastAPI admin panel. `auth.py` handles Discord OAuth2 login and contains all admin routes (`/admin/submissions`, `/admin/games`, `/admin/leaderboard`). Protected by `require_admin` which checks session against `ADMIN_DISCORD_IDS`.
+- **`bot/`** — Discord bot (`discord.py`). `ScoreBot` in `main.py` listens to one channel (`DISCORD_CHANNEL_ID`), runs each message through `ParserRegistry`, and records scores. Slash commands live in `bot/commands/`, one module each.
+- **`web/`** — FastAPI admin panel. Route modules live in `web/routes/` and are mounted under `/admin` by `web/auth.py`. Access checks (`require_admin`, `require_homunculus_access`) are in `web/deps.py`; see Auth below.
 - **`migrate`** — Runs Alembic migrations once at startup before other services.
 
 ### Parser system
@@ -56,11 +56,11 @@ Each game has a parser in `bot/parsers/` that extends `GameParser` (ABC in `base
 
 ### Scoring
 
-`total_score = base_score + speed_bonus`. Speed bonus is awarded per-game per-day: 1st submission +15, 2nd +10, 3rd +5. This is recalculated across all submissions for that game+date on every insert or delete (`assign_submission_rank` in `scoring.py`).
+`total_score = base_score × difficulty_multiplier + speed_bonus`, rounded to 2 places; the per-game multiplier applies from `_MULTIPLIER_EFFECTIVE_DATE` on. Speed bonus is awarded per-game per-day to the first three submissions with a non-zero base score: +15, +10, +5, scaled by the daily-challenge multiplier when that game is the day's challenge. This is recalculated across all submissions for that game+date on every insert or delete (`assign_submission_rank` in `bot/scoring.py`).
 
 ### Database
 
-`Submission` has a unique constraint on `(user_id, game_id, date)` — one submission per player per game per day. `record_submission` in `database.py` handles the flush+rank-reassignment pattern; always call through this function, not by directly adding `Submission` objects.
+`Submission` has a unique constraint on `(user_id, game_id, date)` — one submission per player per game per day. `record_submission` in `bot/db/submissions.py` (re-exported by `bot/database.py`) handles the flush+rank-reassignment pattern; always call through this function, not by directly adding `Submission` objects.
 
 ### Auth
 
@@ -70,7 +70,6 @@ Admin access is controlled by `ADMIN_EMAILS` and `HOMUNCULUS_VIEWER_EMAILS` env 
 
 ## Git Environment Notes
 - This repo may not have `origin/HEAD` set. When diffing against the default branch, use `origin/main` explicitly rather than `origin/HEAD`.
-- If a slash command fails at a git step, surface the error to the user immediately rather than silently exiting.
 
 ## Coding Style
 

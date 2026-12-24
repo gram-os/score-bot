@@ -57,6 +57,7 @@ def upgrade() -> None:
         "VALUES ('{game_id}', '{Game Name}', 1, datetime('now'))"
     )
 
+
 def downgrade() -> None:
     op.execute("DELETE FROM games WHERE id = '{game_id}'")
 ```
