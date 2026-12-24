@@ -20,7 +20,7 @@ Adding a new game requires only a new parser file in `bot/parsers/` — no regis
 | Service | Description |
 |---------|-------------|
 | `bot` | Discord bot — watches a channel for game results and records scores |
-| `web` | FastAPI admin panel at `http://localhost:8000` — secured by Discord OAuth2 |
+| `web` | FastAPI admin panel at `http://localhost:8000` — secured by Cloudflare Access |
 | `migrate` | One-shot Alembic migration that runs before the other services start |
 
 All three share a SQLite database persisted to `./data/scores.db`.
@@ -49,7 +49,7 @@ The bot runs three scheduled jobs after startup:
 
 ## Admin Panel
 
-Accessible at `http://localhost:8000` after Discord OAuth2 login. Only users listed in `ADMIN_DISCORD_IDS` can access admin routes.
+Served behind Cloudflare Access. Admin routes require a valid Access token whose email is listed in `ADMIN_EMAILS`.
 
 | Route | Description |
 |-------|-------------|
@@ -61,7 +61,8 @@ Accessible at `http://localhost:8000` after Discord OAuth2 login. Only users lis
 ## Prerequisites
 
 - [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/)
-- A Discord application with a bot token and OAuth2 credentials (see below)
+- A Discord application with a bot token (see below)
+- A Cloudflare Access application in front of the admin panel
 
 ## Environment Variables
 
@@ -77,10 +78,11 @@ Then fill in the values:
 |----------|-------------|-----------------|
 | `DISCORD_TOKEN` | Bot token | [Discord Developer Portal](https://discord.com/developers/applications) → your app → **Bot** → Token |
 | `DISCORD_CHANNEL_ID` | Channel ID the bot monitors | Right-click the channel in Discord → **Copy Channel ID** (requires Developer Mode) |
-| `DISCORD_CLIENT_ID` | OAuth2 client ID | Developer Portal → your app → **OAuth2** → Client ID |
-| `DISCORD_CLIENT_SECRET` | OAuth2 client secret | Developer Portal → your app → **OAuth2** → Client Secret |
-| `DISCORD_REDIRECT_URI` | OAuth2 redirect URI | Must match a URI added under **OAuth2 → Redirects**; default `http://localhost:8000/auth/callback` |
-| `ADMIN_DISCORD_IDS` | Comma-separated Discord user IDs allowed to access the admin panel | Right-click your profile in Discord → **Copy User ID** (requires Developer Mode) |
+| `CF_TEAM_DOMAIN` | Cloudflare Access team domain | Cloudflare Zero Trust settings |
+| `CF_AUD` | Cloudflare Access application audience (AUD) tag | Your Access application's settings |
+| `ADMIN_EMAILS` | Comma-separated emails allowed to access the admin panel | Must match the emails used to sign in through Access |
+| `HOMUNCULUS_VIEWER_EMAILS` | Comma-separated emails with homunculus-only access | Optional |
+| `ADMIN_DISCORD_IDS` | Comma-separated Discord user IDs that receive the bot's admin DMs | Right-click your profile in Discord → **Copy User ID** (requires Developer Mode) |
 | `SECRET_KEY` | Session cookie signing key | Generated automatically by `make setup` (`openssl rand -hex 32`) |
 | `DATABASE_PATH` | Path to the SQLite file inside the container | Defaults to `/data/scores.db` — no change needed |
 | `POLL_HOUR` | Hour (UTC) to post the daily suggestion poll | Integer, default `9` |
@@ -95,8 +97,7 @@ Settings → Advanced → **Developer Mode** — enables right-click copy IDs.
 
 1. Create an application at [discord.com/developers/applications](https://discord.com/developers/applications).
 2. Under **Bot**, create a bot, copy the token, and enable the **Message Content Intent**.
-3. Under **OAuth2 → Redirects**, add `http://localhost:8000/auth/callback`.
-4. Invite the bot to your server using the OAuth2 URL generator with scopes `bot` and `applications.commands` and permissions for **Read Messages**, **Add Reactions**.
+3. Invite the bot to your server using the OAuth2 URL generator with scopes `bot` and `applications.commands` and permissions for **Read Messages**, **Add Reactions**.
 
 ## Running Locally
 
@@ -128,13 +129,16 @@ The admin panel is available at [http://localhost:8000](http://localhost:8000).
 ```
 score-bot/
 ├── bot/
-│   ├── main.py          # Discord bot entry point and slash commands
-│   ├── database.py      # SQLAlchemy models and queries
+│   ├── main.py          # Discord bot entry point
+│   ├── commands/        # Slash commands, one module each
+│   ├── db/              # Queries (re-exported by database.py)
 │   ├── scoring.py       # Score calculation logic
 │   └── parsers/         # One parser per supported game
 ├── web/
 │   ├── main.py          # FastAPI app
-│   ├── auth.py          # Discord OAuth2 + admin routes
+│   ├── auth.py          # Mounts the admin routes, logout
+│   ├── deps.py          # Cloudflare Access checks
+│   ├── routes/          # Admin route modules
 │   ├── templates/       # Jinja2 HTML templates
 │   └── static/          # CSS / JS assets
 ├── alembic/             # Database migrations
